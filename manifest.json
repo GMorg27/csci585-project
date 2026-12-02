@@ -1,0 +1,20 @@
+{
+    "manifest_version": 3,
+    "name": "BrowserCA",
+    "version": "1.0",
+    "description": "Behavior-based continuous authentication prototype",
+
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "browserca@mozilla.org"
+        }
+    },
+
+    "content_scripts": [
+        {
+            "matches": ["<all_urls>"],
+            "js": ["overlay/overlay.js"],
+            "run_at": "document_idle"
+        }
+    ]
+}
