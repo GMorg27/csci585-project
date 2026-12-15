@@ -1,10 +1,31 @@
 :host {
     all: initial;
+}
+
+:host, :root {
+    --color-primary: #0000ff;
+    --color-background: #ffffff;
 
     font-family: system-ui, sans-serif;
     font-size: 16px;
     line-height: 1.4;
 
-    --color-primary: #0000ff;
-    --color-background: #ffffff;
+    color: var(--color-primary);
+    background-color: var(--color-background);
+}
+
+div {
+    border-radius: .25em;
+}
+
+input {
+    width: fit-content;
+}
+
+button {
+    width: fit-content;
+    padding: 1em;
+    color: var(--color-background);
+    background-color: var(--color-primary);
+    border-radius: .25em;
 }

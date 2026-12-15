@@ -1,43 +1,68 @@
-// Clean up existing overlay
-const existingOverlay = document.getElementById("browserca-overlay-host");
-if (existingOverlay) existingOverlay.remove();
+HOST_ID = "browserca-overlay-host";
 
-// Attach shadow DOM
-const host = document.createElement("div");
-host.id = "browserca-overlay-host";
-document.body.appendChild(host);
+function removeOverlay() {
+    document.getElementById(HOST_ID)?.remove();
+}
 
-const shadow = host.attachShadow({mode: "open"});
+function showOverlay() {
+    removeOverlay();
 
-// Attach stylesheets
-const sharedStyles = document.createElement("link");
-sharedStyles.rel = "stylesheet";
-sharedStyles.href = browser.runtime.getURL("styles/index.css");
+    // Attach shadow DOM
+    const host = document.createElement("div");
+    host.id = "browserca-overlay-host";
+    document.body.appendChild(host);
 
-const overlayStyles = document.createElement("link");
-overlayStyles.rel = "stylesheet";
-overlayStyles.href = browser.runtime.getURL("styles/overlay.css");
-shadow.append(sharedStyles, overlayStyles);
+    const shadow = host.attachShadow({mode: "open"});
 
-// Create sign-in overlay form
-const overlay = document.createElement("div");
-overlay.id = "authentication-overlay";
-shadow.append(overlay);
+    // Attach stylesheets
+    for (const file of ["styles/index.css", "styles/overlay.css"]) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = browser.runtime.getURL(file);
+        shadow.appendChild(link);
+    }
 
-const title = document.createElement("h1");
-title.id = "authentication-title";
-title.textContent = "BrowserCA Authentication"
-overlay.append(title);
+    // Create sign-in overlay form
+    const overlay = document.createElement("div");
+    overlay.id = "authentication-overlay";
+    shadow.appendChild(overlay)
 
-const usernameInput = document.createElement("input");
-usernameInput.id = "username-input";
-usernameInput.placeholder = "Username";
-Object.assign(usernameInput.style, {
-    width: "fit-content",
+    const title = document.createElement("h1");
+    title.id = "authentication-title";
+    title.textContent = "BrowserCA Authentication"
+
+    const usernameInput = document.createElement("input");
+    usernameInput.id = "username-input";
+    usernameInput.placeholder = "Username";
+
+    const signInButton = document.createElement("button");
+    signInButton.id = "sign-in-button";
+    signInButton.textContent = "Sign In";
+    overlay.append(title, usernameInput, signInButton);
+
+    async function signIn() {
+        const username = usernameInput.value.trim();
+        if (!username) return;
+        await setCurrentUser(username);
+        removeOverlay();
+    }
+
+    // Stop page from detecting key presses
+    for (const type of ["keydown", "keyup", "keypress"]) {
+        host.addEventListener(type, (e) => e.stopPropagation());
+    }
+
+    signInButton.addEventListener("click", signIn);
+    usernameInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") signIn();
+    });
+}
+
+(async () => {
+    if (!(await getCurrentUser())) showOverlay();
+})();
+
+onCurrentUserChanged((user) => {
+    if (user) removeOverlay(); // Signed in from another tab
+    else showOverlay(); // Signed out
 });
-overlay.append(usernameInput);
-
-const signInButton = document.createElement("button");
-signInButton.id = "sign-in-button";
-signInButton.textContent = "Sign In";
-overlay.append(signInButton);
