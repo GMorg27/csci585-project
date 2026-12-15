@@ -2,9 +2,12 @@ let trackingUser = null;
 
 const IDLE_MS = 150;
 
-let lastKeyDown = { key: null, t: null };
-let mouseTrajectory = null
-let mouseIdleTimer = null
+const lastKeyDown = { key: null, t: null };
+const keyDownTimes = new Map();
+let mouseDown = null; // { button, x, y, count, prev, t }
+let lastClick = null; // { x, y, t, t }
+let mouseTrajectory = null; // { { x, y, t }, { x, y, t } }
+let mouseIdleTimer = null;
 
 function point(e) {
     return {
@@ -12,6 +15,10 @@ function point(e) {
         y: e.clientY,
         t: performance.now()
     }
+}
+
+function isPasswordField(e) {
+    return e.target instanceof HTMLInputElement && e.target.type === "password";
 }
 
 function endMouseTrajectory(type) {
@@ -28,7 +35,8 @@ function endMouseTrajectory(type) {
         type: `mouse-${type}`,
         from: { x: start.x, y: start.y },
         to: { x: last.x, y: last.y },
-        duration: last.t - start.t
+        duration: last.t - start.t,
+        distance: Math.hypot(last.x - start.x, last.y - start.y)
     });
 }
 
@@ -42,12 +50,56 @@ function onMouseMove(e) {
 }
 
 function onMouseDown(e) {
-    if (mouseTrajectory) mouseTrajectory.last = point(e);
+    const pt = point(e);
+
+    mouseDown = {
+        button: e.button,
+        x: pt.x,
+        y: pt.y,
+        count: e.detail,
+        prev: e.detail > 1 ? lastClick : null,
+        t: pt.t
+    };
+    lastClick = { x: pt.x, y: pt.y, t1: pt.t, t2: null };
+
+    if (mouseTrajectory) mouseTrajectory.last = pt;
     endMouseTrajectory("down");
 }
 
-function onKeyDown(e) {
+function onMouseUp(e) {
+    if (!mouseDown || e.button !== mouseDown.button) return;
+
+    const { button, x, y, count, prev, t } = mouseDown;
+    mouseDown = null;
+
     const now = performance.now();
+    if (lastClick) lastClick.t2 = now;
+
+    record({
+        type: "mouse-dwell",
+        button: button,
+        count: count,
+        duration: performance.now() - t,
+        distance: Math.hypot(e.clientX - x, e.clientY - y)
+    });
+
+    if (prev && prev.t2 !== null) {
+        record({
+            type: "mouse-multiclick",
+            button: button,
+            count: count,
+            duration: t - prev.t1,
+            distance: Math.hypot(x - prev.x, y - prev.y)
+        });
+    }
+}
+
+function onKeyDown(e) {
+    if (e.repeat || isPasswordField(e)) return;
+    
+    const now = performance.now();
+    keyDownTimes.set(e.code, now);
+
     if (lastKeyDown.key !== null) {
         record({
             type: "key-digraph",
@@ -60,6 +112,24 @@ function onKeyDown(e) {
     lastKeyDown.key = e.code;
 }
 
+function onKeyUp(e) {
+    const down = keyDownTimes.get(e.code);
+    if (down === undefined) return;
+    keyDownTimes.delete(e.code);
+
+    record({
+        type: "key-dwell",
+        from: e.code,
+        to: null,
+        duration: performance.now() - down
+    });
+}
+
+function clearHeldInputs() {
+    keyDownTimes.clear();
+    mouseDown = null;
+}
+
 function record(sample) {
     // TODO: buffer samples and send them to your model/background script
     console.log(trackingUser, sample);
@@ -69,20 +139,28 @@ function startTracking(user) {
     trackingUser = user;
     document.addEventListener("mousemove", onMouseMove);
     document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("mouseup", onMouseUp);
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearHeldInputs); // Clear held inputs when window out of focus
 }
 
 function stopTracking() {
-    // Reset tracking state
     trackingUser = null;
     clearTimeout(mouseIdleTimer);
+    lastClick = null;
     mouseIdleTimer = null;
     mouseTrajectory = null;
-    lastKeyDown = { key: null, t: null };
+    lastKeyDown.key = null;
+    lastKeyDown.t = null;
+    clearHeldInputs();
 
     document.removeEventListener("mousemove", onMouseMove);
     document.removeEventListener("mousedown", onMouseDown);
+    document.removeEventListener("mouseup", onMouseUp);
     document.removeEventListener("keydown", onKeyDown);
+    document.removeEventListener("keyup", onKeyUp);
+    window.removeEventListener("blur", clearHeldInputs);
 }
 
 function handleUser(user) {
