@@ -1,0 +1,31 @@
+#authentication-overlay {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2em;
+    gap: 1em;
+    z-index: 2147483647;
+    background-color: rgb(from var(--color-background) r g b / 0.8);
+    color: var(--color-primary);
+    border-radius: .25em;
+}
+
+#authentication-overlay > h1 {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+#password-input {
+    width: fit-content;
+}
+
+#sign-in-button {
+    width: fit-content;
+    padding: 1em;
+    background-color: var(--color-primary);
+    color: var(--color-background);
+}
