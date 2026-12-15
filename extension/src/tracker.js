@@ -1,5 +1,12 @@
 let trackingUser = null;
 
+const FLUSH_MS = 2000;
+const MAX_BUFFER = 500;
+const MAX_PENDING = 2000;
+
+let buffer = [];
+let flushTimer = null;
+
 const IDLE_MS = 150;
 
 const lastKeyDown = { key: null, t: null };
@@ -32,9 +39,8 @@ function endMouseTrajectory(type) {
     if (start.x === last.x && start.y === last.y) return; // Ignore small jitters
 
     record({
-        type: `mouse-${type}`,
-        from: { x: start.x, y: start.y },
-        to: { x: last.x, y: last.y },
+        class: `mouse`,
+        type: type,
         duration: last.t - start.t,
         distance: Math.hypot(last.x - start.x, last.y - start.y)
     });
@@ -76,7 +82,8 @@ function onMouseUp(e) {
     if (lastClick) lastClick.t2 = now;
 
     record({
-        type: "mouse-dwell",
+        class: "mouse",
+        type: "dwell",
         button: button,
         count: count,
         duration: performance.now() - t,
@@ -85,7 +92,8 @@ function onMouseUp(e) {
 
     if (prev && prev.t2 !== null) {
         record({
-            type: "mouse-multiclick",
+            class: "mouse",
+            type: "multiclick",
             button: button,
             count: count,
             duration: t - prev.t1,
@@ -102,7 +110,8 @@ function onKeyDown(e) {
 
     if (lastKeyDown.key !== null) {
         record({
-            type: "key-digraph",
+            class: "key",
+            type: "digraph",
             from: lastKeyDown.key,
             to: e.code,
             duration: now - lastKeyDown.t,
@@ -118,7 +127,8 @@ function onKeyUp(e) {
     keyDownTimes.delete(e.code);
 
     record({
-        type: "key-dwell",
+        class: "key",
+        type: "dwell",
         from: e.code,
         to: null,
         duration: performance.now() - down
@@ -130,23 +140,58 @@ function clearHeldInputs() {
     mouseDown = null;
 }
 
+async function flush() {
+    if (!trackingUser || buffer.length === 0) return;
+
+    const username = trackingUser;
+    const records = buffer;
+    buffer = [];
+
+    try {
+        const res = await browser.runtime.sendMessage({
+            type: "browserca-records",
+            username,
+            records,
+        });
+        if (!res?.ok) throw new Error("Batch rejected");
+    } catch {
+        // Return the records to the buffer for the next attempt
+        if (trackingUser === username) {
+            buffer = records.concat(buffer).slice(-MAX_PENDING);
+        }
+    }
+}
+
 function record(sample) {
-    // TODO: buffer samples and send them to your model/background script
-    console.log(trackingUser, sample);
+    if (!trackingUser) return;
+    buffer.push({ timestamp: Date.now(), record: sample });
+    if (buffer.length >= MAX_BUFFER) flush();
+}
+
+function onVisibilityChange() {
+    if (document.visibilityState === "hidden") flush();
 }
 
 function startTracking(user) {
     trackingUser = user;
+    flushTimer = setInterval(flush, FLUSH_MS);
+    
     document.addEventListener("mousemove", onMouseMove);
     document.addEventListener("mousedown", onMouseDown);
     document.addEventListener("mouseup", onMouseUp);
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("keyup", onKeyUp);
+    document.addEventListener("visibilityChange", onVisibilityChange);
     window.addEventListener("blur", clearHeldInputs); // Clear held inputs when window out of focus
+    window.addEventListener("pagehide", flush);
 }
 
 function stopTracking() {
     trackingUser = null;
+    clearInterval(flushTimer)
+    flushTimer = null;
+    buffer = [];
+
     clearTimeout(mouseIdleTimer);
     lastClick = null;
     mouseIdleTimer = null;
@@ -160,10 +205,13 @@ function stopTracking() {
     document.removeEventListener("mouseup", onMouseUp);
     document.removeEventListener("keydown", onKeyDown);
     document.removeEventListener("keyup", onKeyUp);
+    document.removeEventListener("visibilityChange", onVisibilityChange);
     window.removeEventListener("blur", clearHeldInputs);
+    window.removeEventListener("pagehide", flush);
 }
 
 function handleUser(user) {
+    flush();
     stopTracking();
     if (user) startTracking(user);
 }

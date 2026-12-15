@@ -11,7 +11,9 @@
     },
 
     "permissions": ["storage"],
+    "host_permissions": ["http://localhost:8000/*"],
 
+    "background": { "scripts": ["src/background.js"] },
     "content_scripts": [
         {
             "matches": ["<all_urls>"],
@@ -23,12 +25,10 @@
             "run_at": "document_idle"
         }
     ],
-
     "action": {
         "default_title": "BrowserCA",
         "default_popup": "src/popup.html"
     },
-
     "web_accessible_resources": [
         {
             "matches": ["<all_urls>"],
